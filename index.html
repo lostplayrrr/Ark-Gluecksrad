@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Valguero Glücksrad</title>
+<style>
+  body { font-family: Arial, sans-serif; text-align: center; background: #1e293b; color: #f1f5f9; }
+  h1 { margin-top: 20px; }
+  #wheelCanvas { margin: 20px auto; display: block; background: #334155; border-radius: 50%; }
+  button {
+    padding: 10px 20px; font-size: 18px; border: none; border-radius: 8px;
+    cursor: pointer; margin-top: 10px; background: #0ea5e9; color: white;
+  }
+  button:disabled { background: #475569; cursor: not-allowed; }
+  #result { margin-top: 20px; font-size: 22px; font-weight: bold; }
+  .common { color: #d1d5db; }
+  .uncommon { color: #22c55e; }
+  .rare { color: #3b82f6; }
+  .epic { color: #a855f7; }
+  .legendary { color: gold; text-shadow: 0 0 10px #ffd700; }
+</style>
+</head>
+<body>
+<h1>Valguero Glücksrad 🎡</h1>
+<canvas id="wheelCanvas" width="600" height="600"></canvas>
+<button id="spinBtn">Spin!</button>
+<p>Spins übrig heute: <span id="spinsLeft"></span></p>
+<div id="result"></div>
+
+<script>
+const resources = [
+  "Holz","Stroh","Stein","Feuerstein","Metall","Metallbarren","Kristall","Obsidian",
+  "Öl","Perlen","Schwarze Perlen","Silizium-Perlen","Schwefel","Salz","Honig","Pilze",
+  "Beeren","Samen","Fasern","Leder","Keratin","Chitin","Seide","Pelz","Rohes Fleisch",
+  "Rohes Fischfleisch","Rohes Filet","Rohes Filet Fisch","Rohes Hammelfleisch",
+  "Rohes Hammelfleisch Prime","Organisches Polymer","Polymer","Zementpaste",
+  "Achatina-Paste","Schießpulver","Sprengpulver","Silizium"
+];
+
+// Segmente: jede Ressource viermal + Jackpot
+let wheelSegments = [];
+resources.forEach(r => {
+  wheelSegments.push({resource:r, amount:100, rarity:"common"});
+  wheelSegments.push({resource:r, amount:1000, rarity:"uncommon"});
+  wheelSegments.push({resource:r, amount:2000, rarity:"rare"});
+  wheelSegments.push({resource:r, amount:5000, rarity:"epic"});
+});
+wheelSegments.push({resource:"RessourceDino", amount:10000, rarity:"legendary"});
+
+// Zufällige Anordnung
+wheelSegments = wheelSegments.sort(()=>Math.random()-0.5);
+
+// Spins pro Tag
+const MAX_SPINS = 3;
+const today = new Date().toISOString().split('T')[0];
+let spinData = JSON.parse(localStorage.getItem("spinData")) || { date: today, spins: 0 };
+if (spinData.date !== today){ spinData={date:today,spins:0}; localStorage.setItem("spinData",JSON.stringify(spinData)); }
+
+const spinsLeftEl = document.getElementById("spinsLeft");
+const resultEl = document.getElementById("result");
+const spinBtn = document.getElementById("spinBtn");
+function updateSpinsLeft(){ spinsLeftEl.textContent=MAX_SPINS-spinData.spins; spinBtn.disabled=spinData.spins>=MAX_SPINS; }
+updateSpinsLeft();
+
+// Canvas
+const canvas=document.getElementById("wheelCanvas");
+const ctx=canvas.getContext("2d");
+const slices=wheelSegments.length;
+const sliceAngle=2*Math.PI/slices;
+
+// Rad zeichnen
+function drawWheel(rotation=0){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  for(let i=0;i<slices;i++){
+    const angle=i*sliceAngle+rotation;
+    ctx.beginPath();
+    ctx.moveTo(300,300);
+    ctx.arc(300,300,300,angle,angle+sliceAngle);
+    ctx.closePath();
+    switch(wheelSegments[i].rarity){
+      case "common": ctx.fillStyle="#d1d5db"; break;
+      case "uncommon": ctx.fillStyle="#22c55e"; break;
+      case "rare": ctx.fillStyle="#3b82f6"; break;
+      case "epic": ctx.fillStyle="#a855f7"; break;
+      case "legendary": ctx.fillStyle="gold"; break;
+    }
+    ctx.fill();
+    ctx.save();
+    ctx.translate(300,300);
+    ctx.rotate(angle+sliceAngle/2);
+    ctx.fillStyle="#000";
+    ctx.font="12px Arial";
+    ctx.textAlign="right";
+    ctx.fillText(`${wheelSegments[i].resource} ${wheelSegments[i].amount}`, 280, 5);
+    ctx.restore();
+  }
+  // Pfeil oben
+  ctx.beginPath();
+  ctx.moveTo(300,10);
+  ctx.lineTo(290,40);
+  ctx.lineTo(310,40);
+  ctx.closePath();
+  ctx.fillStyle="red";
+  ctx.fill();
+}
+drawWheel();
+
+// Spin Animation
+function spinWheel(){
+  if(spinData.spins>=MAX_SPINS) return;
+  let rotation=0;
+  const spinTime=4000;
+  const start=performance.now();
+  const finalRotation=Math.random()*2*Math.PI;
+
+  function animate(time){
+    const progress=Math.min((time-start)/spinTime,1);
+    const easeOut=1-Math.pow(1-progress,3);
+    rotation=easeOut*(10*Math.PI+finalRotation);
+    drawWheel(rotation);
+    if(progress<1) requestAnimationFrame(animate);
+    else finishSpin(rotation);
+  }
+  requestAnimationFrame(animate);
+}
+
+// Spin beenden
+function finishSpin(rotation){
+  const index=Math.floor((slices-(rotation%(2*Math.PI))/sliceAngle)%slices);
+  const seg=wheelSegments[index];
+  let html;
+  if(seg.rarity==="legendary"){
+    html=`<span class="legendary">🎉 JACKPOT! RessourceDino erscheint – 10.000 × ${seg.resource}</span>`;
+  } else {
+    html=`<span class="${seg.rarity}">Gewonnen: ${seg.amount} × ${seg.resource}</span>`;
+  }
+  resultEl.innerHTML=html;
+  spinData.spins++;
+  localStorage.setItem("spinData",JSON.stringify(spinData));
+  updateSpinsLeft();
+}
+
+spinBtn.addEventListener("click",spinWheel);
+</script>
+</body>
+</html>
